@@ -12,14 +12,36 @@
 3. **Enforce Prompt Hygiene (prevent answer leakage & collage bleed):**
    - Describe **only visible physical subjects, actions, materials and spatial layout**.
    - Never put the target word, definition, part of speech, numbering (`1.`, `Case 2`, `2/6`), or trigger nouns (`vocabulary`, `flashcard`, `collection`, `series`, `set`, `batch`, `sheet`, `grid`, `collage`, `panel`) inside any image prompt—even negated.
-4. **Execute N Separate Tool Calls in One Turn (Strict 1:1 Mapping):**
-   - For $N$ imageable words ($N \le 6$), issue **$N$ separate image-generation tool calls** within the same turn—**1 tool call = 1 word = 1 square `1:1` (`1024x1024`) output**.
-   - Each tool call's `prompt` must describe **exactly one standalone scene**. Never merge 2 or more words into one tool call.
-   - **Zero cross-word referencing:** Every distinct word MUST be a fresh text-to-image call with **no reference image IDs attached** from prior words (passing a prior word's image clones its object, pose or layout). Rely solely on the text Art Direction suffix for style consistency.
-   - **Fail-safe:** If the tool environment prevents multiple image calls in one turn, stop after generating the first clean standalone image and report the limit—never combine remaining scenes into a composite image.
+4. **Generate independent outputs (1 word = 1 image):**
+   - Submit up to 6 clean scene descriptions per ChatGPT turn, asking for the same number of separate square 1:1 images in order. A single multi-output request is preferred where supported; tool-call count is not a correctness criterion.
+   - Keep orchestration (output count, ordering, new creation, aspect ratio) outside individual scene descriptions. Never ask for a combined image or attach references from another word.
+   - Treat 1024x1024 as a requested size, not a guaranteed output; accept other square resolutions. Do not assume ChatGPT exposes API-only model, quality, complexity, or exact output-count controls.
+   - If outputs are missing, duplicated, incorrectly ordered, or combined, preserve only individually verified matches and retry the missing/rejected words independently within the retry budget.
 5. **Inspect pixels & cap retries:**
    - Check every rendered image against the Acceptance Gate (never approve from captions or accept a cropped composite).
    - Retry only rejected or missing words (max 2 retries per word). Only reference an existing image for a minor fix on that *exact same word*, and never after collage, text-leak, object-cloning or mascot-leak failures. If a sense still fails, downgrade `DIRECT` → `CONTEXTUAL` → `NONE`.
+
+## Browser production architecture
+
+- Reuse a pool of up to 5 explicitly assigned Chrome Agent tabs through the workspace's `BROWSER_AUTOMATION.md` and pinned Chrome DevTools CLI. One browser writer; no extra browser, daemon, or private API calls.
+- Default to a **new project chat in the same tab for each batch** of up to 6 different words. Continuing a chat can work, but observed runs also produced an empty latest turn; it is not the default for unrelated batches. Reuse a conversation for an authorized correction of the same word only. Do not restart Chrome or create additional tabs merely to reset conversation context.
+- Prepare the complete batch prompts and word/scene mapping before submission. Submit one turn per assigned tab concurrently, then wait for the new turn and its rendered outputs. Bind the exact chat URL and newly observed turn key; never count thumbnails from previous turns.
+- Keep the existing tabs until their outputs are captured and reviewed. Use bounded readiness checks; an idle composer alone does not establish successful generation. Preserve partial results and report missing outputs; do not automatically resubmit a timed-out or ambiguous turn.
+- Capture original rendered PNG blobs locally before starting the next batch. The capture report records actual counts, dimensions, byte lengths and SHA-256 hashes. Transport completeness is not semantic acceptance. Verify visual content, square framing, ordering and distinctness before assigning a file to a word. Do not crop rectangular outputs to make them appear accepted.
+- Use only exposed UI controls. Defaults are 5 concurrent tabs and 6 requested outputs per tab, based on observed behavior rather than a guaranteed platform limit. Stop on platform limits or browser identity changes; do not retry around them.
+
+### Local capture helper
+
+Run from the repository on the authorized Mac (direct shell or SentinelX). No third-party Python dependencies. The script is read-only toward the browser and does not submit prompts, navigate, close tabs, or start the daemon.
+
+~~~sh
+python3 scripts/collect_images.py inspect --project "$PROJECT_URL" --pages 23 25 26 28 29
+python3 scripts/collect_images.py collect --manifest "$MANIFEST" --output "$NEW_OUTPUT_DIR"
+~~~
+
+Use session-local page IDs discovered for the assigned tabs; the IDs above are examples. Inspect before submission to establish prior turn keys, then inspect after submission to bind only the new turn. Create the manifest with the exact project URL and a `jobs` array; each job contains `page_id`, `url` (stable chat URL), `turn_key` (newest turn key), and `expected_count` (1-6). Keep the intended word/scene order separately for pixel QA. The output directory must not already exist; files are named by page and output ordinal, with a `capture.json` report. Exit 0 = complete capture, 2 = partial capture, 1 = preflight or input failure. No automatic retry or overwrite. An incomplete report may contain usable files; do not silently approve them.
+
+Verify with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`.
 
 ## Semantic-to-visual playbook
 
@@ -62,7 +84,7 @@ Keep prompts **affirmative and concise**—enforce bans at the Acceptance Gate r
 
 Inspect rendered pixels—never approve from captions. Reject any output that fails:
 
-- **Execution count:** Exactly 1 standalone `1:1` image per separate tool call—reject any composite, grid, multi-panel layout, dividing lines or rectangular crop.
+- **Execution count:** Exactly 1 independently verified standalone `1:1` image per word—reject any composite, grid, multi-panel layout, dividing lines or rectangular crop.
 - **Sense accuracy:** Matches target sense and classification; passes the Blind Guessing Test for `DIRECT`; idioms depict figurative meaning, never literal puns.
 - **Zero leakage / cloning:** No unrequested people or hands, no repeated mascot, and no objects cloned from prior words.
 - **Legibility & framing:** Essential cues large and readable at thumbnail size; clean margins (subject never clipped at edges); off-center placement for frequency.

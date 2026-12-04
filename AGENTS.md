@@ -1,34 +1,40 @@
 # AGENTS.md — Vocabulary Illustration
 
-## Workflow (Single-Turn Batch, Up to 6 Words)
+## Workflow — Semantic Design, Render-only, QA
 
-1. **Resolve sense & gate imageability (`DIRECT`, `CONTEXTUAL`, `NONE`):**
-   - Identify exact meaning, usage context and closest competing words.
-   - Stop with `NONE` for pure grammatical, modal or discourse words (*even, merely, indeed, at all, whatsoever, arguably, frankly*)—provide a minimal-pair sentence and skip image generation.
-   - For `CONTEXTUAL` senses (logic, idioms, subtle attitudes, abstract concepts), write a short anchor sentence first and illustrate that exact situation.
-2. **Run Visual Reasoning before prompting:**
-   - **Actor Gate (object-only by default):** If an isolated object or miniature scene without people conveys the sense clearly, omit humans and append `object-only scene, no people, no hands`. Include people only when intention, emotion, social interaction or human action is strictly required; keep to at most 2 characters when possible (tight medium shot if 3 are unavoidable) and vary age, hair and clothing across words so no mascot repeats.
-   - **Blind Guessing Test:** Ask what word an uninformed viewer would guess first with the target hidden. If a broader word wins (e.g., *boy* or *plant*), redesign for sharper contrast or downgrade to `CONTEXTUAL`.
-3. **Enforce Prompt Hygiene (prevent answer leakage & collage bleed):**
-   - Describe **only visible physical subjects, actions, materials and spatial layout**.
-   - Never put the target word, definition, part of speech, numbering (`1.`, `Case 2`, `2/6`), or trigger nouns (`vocabulary`, `flashcard`, `collection`, `series`, `set`, `batch`, `sheet`, `grid`, `collage`, `panel`) inside any image prompt—even negated.
-4. **Generate independent outputs (1 word = 1 image):**
-   - Submit up to 6 clean scene descriptions per ChatGPT turn, asking for the same number of separate square 1:1 images in order. A single multi-output request is preferred where supported; tool-call count is not a correctness criterion.
-   - Keep orchestration (output count, ordering, new creation, aspect ratio) outside individual scene descriptions. Never ask for a combined image or attach references from another word.
-   - Treat 1024x1024 as a requested size, not a guaranteed output; accept other square resolutions. Do not assume ChatGPT exposes API-only model, quality, complexity, or exact output-count controls.
-   - If outputs are missing, duplicated, incorrectly ordered, or combined, preserve only individually verified matches and retry the missing/rejected words independently within the retry budget.
-5. **Inspect pixels & cap retries:**
-   - Check every rendered image against the Acceptance Gate (never approve from captions or accept a cropped composite).
-   - Retry only rejected or missing words (max 2 retries per word). Only reference an existing image for a minor fix on that *exact same word*, and never after collage, text-leak, object-cloning or mascot-leak failures. If a sense still fails, downgrade `DIRECT` → `CONTEXTUAL` → `NONE`.
+The unit of work is one selected sense in a specific context, not a word. Illustrate observable evidence of that sense, not its spelling or abstract label.
+
+1. **Resolve the sense and contrast.** Use the supplied canonical sense ID when available; do not invent a parallel ID system. Before rendering, record the following in a compact working mapping (no separate schema or manual approval required unless requested):
+   - `sense_id` (if supplied), `sense`, and intended usage context.
+   - `confusable_with`: the closest plausible competing meanings, not merely unrelated words.
+   - `decisive_visual_cues`: visible evidence that distinguishes the intended sense from those competitors.
+   - `anchor_sentence` for contextual use, `imageability`, `requires_people` for the chosen scene, and the final physical scene description.
+2. **Design the smallest discriminating scene.**
+   - Translate the decisive cues into physical objects, actions, states, materials and spatial relations. Use a natural, short anchor that matches the exact scene; do not change the meaning to fit a convenient picture.
+   - Prefer one coherent moment. For a property or degree, compare matched objects under the same relevant condition, changing only the distinguishing property. For intention or attitude, use gaze, posture, action and its effect on others. For abstract concepts, show a concrete situation with evidence of the relevant choice, cause or consequence.
+   - Remove decorative props, patterns, actors and other details that neither establish the situation nor distinguish the sense. Keep each essential cue large at thumbnail size. Never represent time frequency with a spatial ratio or imply an unobservable causal history from an endpoint alone.
+   - **Actor Gate:** Use objects only if sufficient; omit people and hands unless essential to the cue. Prefer at most two people; use more only if indispensable. Vary age, hairstyle, clothing and appearance across senses.
+3. **Gate imageability by educational value.**
+   - `DIRECT`: an unprimed viewer can identify the intended meaning from the image alone and distinguish the nearest competitor; exact English wording is not required.
+   - `CONTEXTUAL`: the image and its anchor together convey the intended meaning; the image adds a meaningful visual cue or clarification compared with the anchor alone. Do not require blind guessing from an image without its anchor.
+   - `NONE`: no defensible scene adds meaningful value, or a competing reading remains misleading. Skip rendering; use text or a contrasting example instead. Default to NONE for purely grammatical, modal or discourse functions and time/logic relations without observable distinguishing evidence.
+   - Before rendering, challenge the scene against the closest competing interpretation. For CONTEXTUAL, mask the target in the anchor and compare what can be inferred with and without the proposed visual cues. If the image adds nothing, simplify or skip it. Reclassify only on semantic evidence, not on tool failure.
+4. **Freeze clean scene prompts before generation.** Keep the semantic mapping outside the render request. The render-only worker receives the approved physical descriptions, shared art direction and output instructions, not the target list, definitions, anchors, reasoning or QA tasks. Use an independent render-only chat for pooled production; for direct execution, prepare the mapping first and pass only the clean scene to the image tool. Do not let the worker redesign scenes or choose which senses to render.
+   - Describe only visible subjects, actions, materials, counts, poses, expressions and spatial layout. Concrete object/action/property names are allowed, even if they coincide with a target word (e.g. umbrella). Do not include abstract target labels, definitions, parts of speech, answer text, item numbering or layout trigger nouns (vocabulary, flashcard, collection, series, set, batch, sheet, grid, collage, panel) in individual scene descriptions.
+   - Request one independent square 1:1 image per selected DIRECT or CONTEXTUAL sense. Up to six descriptions per turn are supported experimentally; prefer a smaller request for complex scenes or independent generation after a confirmed multi-output failure. Keep count, ordering, fresh creation and aspect ratio outside the scene descriptions. Never use references from another sense or request combined output.
+   - Treat 1024x1024 as a requested size, not a guarantee; accept other square resolutions. Do not assume API-only controls are available. A returned count is not proof of correct scene binding.
+5. **Review pixels independently of rendering.** Bind each actual image to its intended scene before assigning it to a sense. Apply both acceptance gates below. Preserve verified matches only; mark unknown, missing or failed outputs explicitly.
+   - For a semantic failure, redesign the discriminating cue or reconsider imageability before another attempt. For a render failure (including scene mismatch, missing image, wrong aspect ratio, unwanted effects or clipping), retain the semantic classification and mark `RENDER_FAILED` until corrected. A failed render does not prove NONE.
+   - Retry only rejected or missing senses, at most two retries per sense, after confirming the prior attempt's outcome. Use a fresh independent request after composite, text leakage, cloning or scene-binding failures; reference an existing image only for a minor correction of that exact sense. Stop on platform limits or ambiguous outcomes; do not silently approve or automatically resubmit them.
 
 ## Browser production architecture
 
 - Reuse a pool of up to 5 explicitly assigned Chrome Agent tabs through the workspace's `BROWSER_AUTOMATION.md` and pinned Chrome DevTools CLI. One browser writer; no extra browser, daemon, or private API calls.
-- Default to a **new project chat in the same tab for each batch** of up to 6 different words. Continuing a chat can work, but observed runs also produced an empty latest turn; it is not the default for unrelated batches. Reuse a conversation for an authorized correction of the same word only. Do not restart Chrome or create additional tabs merely to reset conversation context.
-- Prepare the complete batch prompts and word/scene mapping before submission. Submit one turn per assigned tab concurrently, then wait for the new turn and its rendered outputs. Bind the exact chat URL and newly observed turn key; never count thumbnails from previous turns.
+- Default to a **new project chat in the same tab for each batch** of up to 6 selected senses. Continuing a chat can work, but observed runs also produced an empty latest turn; it is not the default for unrelated batches. Reuse a conversation for an authorized correction of the same sense only. Do not restart Chrome or create additional tabs merely to reset conversation context.
+- Prepare the complete render-only batch prompts and separate sense/scene mapping before submission. Do not include the mapping in the render chat. Submit one turn per assigned tab concurrently, then wait for the new turn and its rendered outputs. Bind the exact chat URL and newly observed turn key; never count thumbnails from previous turns.
 - Keep the existing tabs until their outputs are captured and reviewed. Use bounded readiness checks; an idle composer alone does not establish successful generation. Preserve partial results and report missing outputs; do not automatically resubmit a timed-out or ambiguous turn.
-- Capture original rendered PNG blobs locally before starting the next batch. The capture report records actual counts, dimensions, byte lengths and SHA-256 hashes. Transport completeness is not semantic acceptance. Verify visual content, square framing, ordering and distinctness before assigning a file to a word. Do not crop rectangular outputs to make them appear accepted.
-- Use only exposed UI controls. Defaults are 5 concurrent tabs and 6 requested outputs per tab, based on observed behavior rather than a guaranteed platform limit. Stop on platform limits or browser identity changes; do not retry around them.
+- Capture original rendered PNG blobs locally before starting the next batch. The capture report records actual counts, dimensions, byte lengths and SHA-256 hashes. Transport completeness is not semantic acceptance. Verify visual content, square framing, ordering and distinctness before assigning a file to a sense. Do not crop rectangular outputs to make them appear accepted.
+- Use only exposed UI controls. Defaults are 5 concurrent tabs and up to 6 requested outputs per tab, based on observed behavior rather than a guaranteed platform limit. Stop on platform limits or browser identity changes; do not retry around them.
 
 ### Local capture helper
 
@@ -39,53 +45,48 @@ python3 scripts/collect_images.py inspect --project "$PROJECT_URL" --pages 23 25
 python3 scripts/collect_images.py collect --manifest "$MANIFEST" --output "$NEW_OUTPUT_DIR"
 ~~~
 
-Use session-local page IDs discovered for the assigned tabs; the IDs above are examples. Inspect before submission to establish prior turn keys, then inspect after submission to bind only the new turn. Create the manifest with the exact project URL and a `jobs` array; each job contains `page_id`, `url` (stable chat URL), `turn_key` (newest turn key), and `expected_count` (1-6). Keep the intended word/scene order separately for pixel QA. The output directory must not already exist; files are named by page and output ordinal, with a `capture.json` report. Exit 0 = complete capture, 2 = partial capture, 1 = preflight or input failure. No automatic retry or overwrite. An incomplete report may contain usable files; do not silently approve them.
+Use session-local page IDs discovered for the assigned tabs; the IDs above are examples. Inspect before submission to establish prior turn keys, then inspect after submission to bind only the new turn. Create the manifest with the exact project URL and a `jobs` array; each job contains `page_id`, `url` (stable chat URL), `turn_key` (newest turn key), and `expected_count` (1-6). Keep the intended sense/scene order separately for pixel QA. The output directory must not already exist; files are named by page and output ordinal, with a `capture.json` report. Exit 0 = complete capture, 2 = partial capture, 1 = preflight or input failure. No automatic retry or overwrite. An incomplete report may contain usable files; do not silently approve them.
 
 Verify with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`.
 
 ## Semantic-to-visual playbook
 
-Choose by visual representability, not part of speech or CEFR level.
+Choose by visual representability, not part of speech or CEFR level. These are candidate scene patterns, not automatic classifications or guarantees of success.
 
-| Meaning group | Use | People? | How to design the scene | Example concept |
-| --- | --- | --- | --- | --- |
-| Concrete object | DIRECT | No | Recognizable silhouette, material, distinctive parts | Folded terracotta umbrella with curved wooden handle. |
-| Spatial relation | DIRECT | No | Minimal reference objects with unambiguous placement | Small clay cat curled between two identical cushions. |
-| Physical property | DIRECT | No | Observable surface or behavior; use 2 contrasting palette colors for tangled or overlapping forms | Two cords—deep navy and terracotta—twisted tightly into an interlocking mass (*tangled*). |
-| Action | DIRECT | Only if needed | Clear actor/tool interaction and unmistakable motion | Tilted ceramic pitcher pouring a clean stream into a glass. |
-| Degree / comparison (*barely, slightly, extremely*) | DIRECT / CONTEXTUAL | No | Extreme physical clearance or matched objects varying on one trait | Miniature delivery van passing under a low stone arch with a sliver of clearance (*barely*). |
-| Frequency / time (*rarely, occasionally, eventually*) | CONTEXTUAL | No | 4–5 identical objects left-to-right; place outliers **off-center** (never dead center, which reads as *unique*) | Five identical terracotta pots in a row: four plain leafy plants, only the fourth blooming red (*rarely*). |
-| Logic / cause / exception (*unless, although, consequently*) | CONTEXTUAL | Prefer no | Anchor to a short sentence; arrange cause and effect along a **diagonal depth line** to fill the square | Soccer ball shattering a windowpane in the upper left, glass shards landing in a flowerpot in the lower right (*consequently*). |
-| Intention & manner (*accidentally, deliberately, reluctantly*) | DIRECT / CONTEXTUAL | Yes | Lock meaning with **gaze direction + body posture**, not just the action | Looking away while an elbow knocks over a mug (*accidentally*) vs. staring at the mug while one finger pushes it off (*deliberately*). |
-| Attitude & near-synonym nuance (*arrogant, ironic, sarcastic*) | CONTEXTUAL | Varies | Show situational irony or bystander reactions, never an isolated pose | Miniature fire truck with its own engine hood smoking (*ironic*); figure flaunting a trophy while two bystanders grimace (*arrogant*). |
-| Cognition, social & abstract (*infer, integrity, nostalgic*) | CONTEXTUAL | Varies | Combine **trigger + observable evidence + consequence** on a diagonal layout so details stay large | Tipped blue paint can in the lower left with wet pawprints leading diagonally to a sage sofa in the upper right (*infer*). |
-| Idioms (*break the ice, under the weather, cost an arm and a leg*) | CONTEXTUAL | Yes | **Never illustrate literally**; depict the figurative real-life situation with an anchor sentence | Buyer staring wide-eyed at a tiny watch beside a towering pile of cash while holding an empty wallet (*cost an arm and a leg*). |
-| Discourse / modal / emphasis (*even, merely, indeed, whatsoever, arguably*) | NONE | No | Do not generate an image; teach with contrasting minimal-pair sentences | *arguably*: "This is the best solution." vs. "This is arguably the best solution." |
+| Meaning group | Discriminating cue / scene pattern |
+| --- | --- |
+| Concrete object, spatial relation, action | Recognizable silhouette or unambiguous physical relation/action. E.g. folded umbrella with curved handle; cat between identical cushions; tilted pitcher pouring water into a glass. |
+| Physical property | Show the property while intact or demonstrate its response under a relevant condition. For fragile, gently support a thin intact glass goblet beside a thick steel one; for brittle, contrast a dry twig snapping under bending with a fresh twig bending without breaking. Avoid substituting damage for susceptibility to damage. |
+| Degree and quantity | Hold other attributes constant. For slightly, use two plain cylindrical cups of equal diameter with a small height difference and aligned bases. For barely, a truck succeeding in passing under a bridge with minimal positive clearance. For scarce, two shoppers with empty baskets reaching toward one remaining loaf on an otherwise empty shelf, not merely a rare object. |
+| Intention and manner | Contrast the actor's gaze, goal and physical action. For accidentally, a sleeve knocks over a domino while the person reaches for a mug; for deliberately, a person looking at and pushing a domino with a finger. For reluctant, visibly uneasy posture while accepting an item, not refusing or fearing it. |
+| Social attitude and cognition | Show decisive interaction or evidence, not an isolated expression. For arrogant, dismiss another person's offering while looking down on them; for infer, a person examines muddy pawprints leading to a dog with muddy paws; for skeptical, a doubtful reaction to a questionable claim and its evidence. |
+| Abstract choice and memory | Establish a concrete choice, opportunity or emotional link. For integrity, voluntary payment at an unattended fruit stand, with an anchor establishing nobody was watching; for nostalgic, an older person holds a childhood object and a photograph of that same object. |
+| Idioms and situational irony | Depict the figurative real-world situation with an anchor, never a literal pun. For spill the beans, one person whispers the location of a hidden surprise gift and the listener reacts; for cost an arm and a leg, payment of a disproportionately large sum for a small item. For break the ice or backfire, the anchor must establish prior tension or original intention and the scene must add evidence of the changed outcome; skip if it cannot. For ironic, use an unexpected outcome whose contrast is established by the anchor. |
+| Time, frequency, logic, discourse | Default to NONE when a static scene cannot add evidence of the actual relation. E.g. rarely/occasionally are not spatial proportions; eventually is not simply a final state; although/consequently/unless are not just adjacent events; arguably/frankly are not standalone physical situations. Use contrasting sentences instead. |
 
-Use multiple states only when essential to clarify one sense, spaced cleanly in open white space without frames or dividers. Never combine unrelated vocabulary targets.
+Use multiple physical objects or states only when essential to clarify one sense, arranged in one coherent unframed scene. Do not combine unrelated targets or fabricate chronology with disconnected scenes.
 
-## Art direction
+## Art direction — Soft 3D Clay Miniature only
 
-Keep prompts **affirmative and concise**—enforce bans at the Acceptance Gate rather than listing forbidden layout nouns inside prompts. Apply palette colors to clothing, props and furnishings; keep animals, skin tones and food in natural colors.
+Keep prompts affirmative and concise. Apply palette colors to clothing, props and furnishings; preserve natural skin, animal, food and meaning-critical material colors.
 
-**Default style — Soft 3D Clay Miniature:**
+> Single isolated soft 3D matte clay miniature vignette, square 1:1 canvas, centered compact composition with generous clean pure white margins on every side, smooth rounded stylized forms, soft studio lighting, subtle grounding shadow. Use 2–3 colors from warm terracotta, sage green, mustard yellow and deep navy, plus natural or meaning-critical colors. Flat pure white background, completely wordless.
 
-> Single isolated soft 3D matte clay miniature vignette, centered in generous pure white space, smooth rounded stylized forms, clean studio softbox lighting, soft subtle grounding shadow. Use 2–3 colors from a warm terracotta, sage green, mustard yellow and deep navy palette, plus natural or meaning-critical colors when needed. Flat pure white background, clean blank margins, completely wordless.
+Apply the Actor Gate: for object-only scenes, specify no people or hands; if people are essential, specify distinct appearance and natural expressive poses. Specify plain undecorated surfaces for controlled comparisons. Frame complete essential subjects with breathing room; enforce prohibited elements at QA rather than repeating layout-trigger nouns in prompts.
 
-**Alternative style — Editorial 2D** (only when flat 2D is explicitly requested):
+## Acceptance gates
 
-> Single isolated contemporary editorial book illustration, centered in generous pure white space, rounded organic geometry, lineless silhouettes, selective deep navy details, subtle matte paper grain inside colored shapes only, restrained layered shading, soft grounding shadow. Use 2–3 colors from a warm terracotta, sage green, mustard yellow and deep navy palette, plus natural or meaning-critical colors when needed. Flat pure white background, clean blank margins, completely wordless.
+Inspect actual rendered pixels, not captions or worker self-assessment. No image is accepted until both gates pass.
 
-**Actor Gate modifier (mandatory):**
-- **No people needed (default):** append `object-only scene, no people, no hands`.
-- **People essential:** append `expressive natural pose, distinct character appearance` and specify fresh clothing, age and hair.
+**Semantic QA**
+- Match the selected sense, exact approved scene, required cues and anchor. Verify that neither a missing action nor an added element changes the intended reading.
+- For DIRECT, test with the target hidden and without the anchor; identify the meaning and rule out the closest competitor. For CONTEXTUAL, use the masked anchor plus image and compare with the masked anchor alone; require useful visual evidence, not merely a decoration for a sentence that already explains the meaning. Judge whether the illustration adds clarification; answer accuracy alone does not measure learning or retention.
+- For idioms, verify the figurative reading. For subtle relations, do not assume that a static endpoint establishes intent, chronology or causality absent the anchor.
+- An evaluator with access to the answer cannot claim a blind test. When validating an ambiguous case or benchmarking a method, use an independent evaluator without the target or semantic mapping; report the available evidence and uncertainty. Do not claim human learning effectiveness from AI evaluations.
 
-## Acceptance gate
-
-Inspect rendered pixels—never approve from captions. Reject any output that fails:
-
-- **Execution count:** Exactly 1 independently verified standalone `1:1` image per word—reject any composite, grid, multi-panel layout, dividing lines or rectangular crop.
-- **Sense accuracy:** Matches target sense and classification; passes the Blind Guessing Test for `DIRECT`; idioms depict figurative meaning, never literal puns.
-- **Zero leakage / cloning:** No unrequested people or hands, no repeated mascot, and no objects cloned from prior words.
-- **Legibility & framing:** Essential cues large and readable at thumbnail size; clean margins (subject never clipped at edges); off-center placement for frequency.
-- **Visual purity:** Consistent style, natural coloring on animals/skin/food, flat pure white background (not cream or off-white). Completely wordless—reject any text, answer leakage, logos, watermarks, UI icons (checkmarks, X marks, arrows) or comic VFX (breath puffs, exclamation marks/sparks, sweat drops, motion lines, thought bubbles).
+**Render QA**
+- Exactly one independently verified standalone square image per selected sense. Reject composites, frames, dividing lines, rectangular crops, missing/duplicate/misbound outputs.
+- Preserve the requested physical scene and required actors; no unrelated props, repeated mascots, cloned cross-sense objects or unrequested people/hands.
+- Essential cues readable at thumbnail size, clean generous margins, no clipped essential subjects, no distracting decoration.
+- Consistent Soft 3D Clay style, natural or meaning-critical colors, pure white background, completely wordless. Reject text, logos, watermarks, answer leakage, UI symbols (arrows, checks, X marks) and comic effects (sparks, exclamation marks, sweat drops, motion lines, thought bubbles).
+- Separate generation/capture completeness from acceptance. A repeatability claim requires independently generated results with the same frozen prompts and the same acceptance gates; report failures and denominator, not a guarantee from a small sample.
